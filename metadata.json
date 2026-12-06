@@ -1,0 +1,6 @@
+{
+  "name": "MultiClone",
+  "description": "Batch app cloner and multi-instance workspace manager supporting up to 100 isolated clones per installed app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

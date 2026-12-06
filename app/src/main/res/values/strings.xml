@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">MultiClone</string>
+    <string name="nav_vault">Vault</string>
+    <string name="nav_apps">All Apps</string>
+    <string name="nav_studio">Batch</string>
+    <string name="nav_settings">Settings</string>
+    <string name="search_apps_hint">Search installed apps or packages…</string>
+    <string name="search_clones_hint">Search clone # or label…</string>
+    <string name="filter_all">All</string>
+    <string name="filter_user">User Apps</string>
+    <string name="filter_system">System</string>
+    <string name="clone_limit_label">Max 100 clones per app</string>
+    <string name="action_clone">Clone</string>
+    <string name="action_launch">Launch</string>
+    <string name="action_pin_shortcut">Pin Shortcut</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_inspect">Configure</string>
+    <string name="empty_vault_title">No Cloned Apps Yet</string>
+    <string name="empty_vault_subtitle">Pick any installed app from All Apps and create up to 100 isolated clone instances at once.</string>
+    <string name="empty_vault_cta">Browse Installed Apps</string>
+</resources>
