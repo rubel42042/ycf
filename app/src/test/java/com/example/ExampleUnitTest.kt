@@ -72,6 +72,7 @@ class ExampleUnitTest {
         assertTrue(js.contains("navigator.permissions"))
         assertTrue(js.contains("navigator.storage.estimate"))
         assertTrue(js.contains("speechSynthesis"))
+        assertTrue(js.contains("window,'chrome'"))
         assertTrue(js.contains("if(r.width>0&&r.height>0)"))
     }
 }

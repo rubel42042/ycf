@@ -34,7 +34,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
@@ -108,6 +110,9 @@ fun WebSandboxScreen(
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var webViewInstanceKey by remember(clone.id) { mutableIntStateOf(0) }
     var scriptHandlerRef by remember { mutableStateOf<ScriptHandler?>(null) }
+    var popupWebView by remember(clone.id) { mutableStateOf<WebView?>(null) }
+    var popupUrl by remember(clone.id) { mutableStateOf("") }
+    var popupScriptHandler by remember { mutableStateOf<ScriptHandler?>(null) }
     var showShieldDialog by remember { mutableStateOf(false) }
 
     val latestCurrentUrl by rememberUpdatedState(currentUrl)
@@ -218,6 +223,72 @@ fun WebSandboxScreen(
         return true
     }
 
+    fun closePopupWebView() {
+        runCatching { popupScriptHandler?.remove() }
+        popupScriptHandler = null
+        val old = popupWebView
+        popupWebView = null
+        popupUrl = ""
+        runCatching { CookieManager.getInstance().flush() }
+        old?.post { runCatching { old.destroy() } }
+    }
+
+    fun configureCommonWebView(wv: WebView, isDesktop: Boolean, isPopup: Boolean) {
+        wv.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        wv.setBackgroundColor(android.graphics.Color.WHITE)
+        wv.isFocusable = true
+        wv.isFocusableInTouchMode = true
+
+        if (multiProfileActive) {
+            runCatching {
+                WebViewCompat.setProfile(wv, "multiclone_${clone.id}")
+            }
+        }
+        configureCookiesForWebView(wv)
+
+        wv.settings.javaScriptEnabled = true
+        wv.settings.domStorageEnabled = true
+        @Suppress("DEPRECATION")
+        wv.settings.databaseEnabled = true
+        wv.settings.allowFileAccess = false
+        wv.settings.allowContentAccess = false
+        @Suppress("DEPRECATION")
+        wv.settings.saveFormData = false
+        wv.settings.setGeolocationEnabled(false)
+        wv.settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        wv.settings.javaScriptCanOpenWindowsAutomatically = true
+        wv.settings.setSupportMultipleWindows(true)
+        wv.settings.mediaPlaybackRequiresUserGesture = false
+        wv.settings.cacheMode = WebSettings.LOAD_DEFAULT
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
+            WebSettingsCompat.setSafeBrowsingEnabled(wv.settings, true)
+        }
+        if (requestedWithHidden) {
+            @Suppress("DEPRECATION")
+            runCatching {
+                WebSettingsCompat.setRequestedWithHeaderOriginAllowList(wv.settings, emptySet())
+            }
+        }
+        applyViewportAndUserAgent(wv, isDesktop)
+        if (isPopup) {
+            if (docStartActive) {
+                runCatching {
+                    popupScriptHandler?.remove()
+                    popupScriptHandler = WebViewCompat.addDocumentStartJavaScript(
+                        wv,
+                        buildShieldScript(isDesktop),
+                        setOf("*")
+                    )
+                }
+            }
+        } else {
+            installShieldScript(wv, isDesktop)
+        }
+    }
+
     LaunchedEffect(clone.id) {
         preloadedStorage = loadAllLocalStorage()
         if (!multiProfileActive) {
@@ -246,6 +317,7 @@ fun WebSandboxScreen(
 
     DisposableEffect(clone.id) {
         onDispose {
+            closePopupWebView()
             val url = latestCurrentUrl
             val origin = originOf(url)
             val wv = webViewRef
@@ -273,6 +345,15 @@ fun WebSandboxScreen(
     }
 
     BackHandler {
+        val activePopup = popupWebView
+        if (activePopup != null) {
+            if (activePopup.canGoBack()) {
+                activePopup.goBack()
+            } else {
+                closePopupWebView()
+            }
+            return@BackHandler
+        }
         val wv = webViewRef
         if (wv != null && wv.canGoBack()) {
             wv.goBack()
@@ -422,45 +503,7 @@ fun WebSandboxScreen(
                         modifier = Modifier.fillMaxSize(),
                         factory = {
                             WebView(context).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                                setBackgroundColor(android.graphics.Color.WHITE)
-
-                                if (multiProfileActive) {
-                                    runCatching {
-                                        WebViewCompat.setProfile(this, "multiclone_${clone.id}")
-                                    }
-                                }
-                                configureCookiesForWebView(this)
-
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                @Suppress("DEPRECATION")
-                                settings.databaseEnabled = true
-                                settings.allowFileAccess = false
-                                settings.allowContentAccess = false
-                                @Suppress("DEPRECATION")
-                                settings.saveFormData = false
-                                settings.setGeolocationEnabled(false)
-                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                                settings.javaScriptCanOpenWindowsAutomatically = true
-                                settings.setSupportMultipleWindows(true)
-                                settings.mediaPlaybackRequiresUserGesture = false
-                                settings.cacheMode = WebSettings.LOAD_DEFAULT
-                                if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
-                                    WebSettingsCompat.setSafeBrowsingEnabled(settings, true)
-                                }
-                                if (requestedWithHidden) {
-                                    @Suppress("DEPRECATION")
-                                    runCatching {
-                                        WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet())
-                                    }
-                                }
-
-                                applyViewportAndUserAgent(this, latestDesktopMode)
-                                installShieldScript(this, latestDesktopMode)
+                                configureCommonWebView(this, latestDesktopMode, isPopup = false)
 
                                 webViewClient = object : WebViewClient() {
                                     override fun shouldOverrideUrlLoading(
@@ -576,50 +619,76 @@ fun WebSandboxScreen(
                                         resultMsg: Message?,
                                     ): Boolean {
                                         val mainWv = view ?: return false
+                                        val transport = resultMsg?.obj as? WebView.WebViewTransport
+                                        if (transport != null) {
+                                            closePopupWebView()
+                                            val childWv = WebView(mainWv.context).apply {
+                                                configureCommonWebView(this, latestDesktopMode, isPopup = true)
+                                                webViewClient = object : WebViewClient() {
+                                                    override fun shouldOverrideUrlLoading(
+                                                        v: WebView?,
+                                                        req: WebResourceRequest?,
+                                                    ): Boolean {
+                                                        return handleCustomSchemeOrIntent(v, req?.url?.toString())
+                                                    }
+
+                                                    override fun onPageStarted(
+                                                        v: WebView?,
+                                                        url: String?,
+                                                        favicon: android.graphics.Bitmap?,
+                                                    ) {
+                                                        super.onPageStarted(v, url, favicon)
+                                                        if (!docStartActive) {
+                                                            v?.evaluateJavascript(buildShieldScript(latestDesktopMode), null)
+                                                        }
+                                                        if (!url.isNullOrBlank()) {
+                                                            popupUrl = url
+                                                        }
+                                                    }
+
+                                                    override fun onPageFinished(v: WebView?, url: String?) {
+                                                        super.onPageFinished(v, url)
+                                                        if (!docStartActive) {
+                                                            v?.evaluateJavascript(buildShieldScript(latestDesktopMode), null)
+                                                        }
+                                                        if (!url.isNullOrBlank()) {
+                                                            popupUrl = url
+                                                        }
+                                                        runCatching { CookieManager.getInstance().flush() }
+                                                    }
+                                                }
+                                                webChromeClient = object : WebChromeClient() {
+                                                    override fun onCloseWindow(window: WebView?) {
+                                                        closePopupWebView()
+                                                    }
+
+                                                    override fun onGeolocationPermissionsShowPrompt(
+                                                        origin: String?,
+                                                        callback: GeolocationPermissions.Callback?,
+                                                    ) {
+                                                        callback?.invoke(origin, !clone.blockSensors, false)
+                                                    }
+
+                                                    override fun onPermissionRequest(request: PermissionRequest?) {
+                                                        if (clone.blockSensors) {
+                                                            request?.deny()
+                                                        } else {
+                                                            super.onPermissionRequest(request)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            popupWebView = childWv
+                                            transport.webView = childWv
+                                            resultMsg.sendToTarget()
+                                            return true
+                                        }
                                         val hitUrl = runCatching { mainWv.hitTestResult.extra }.getOrNull()
                                         if (!hitUrl.isNullOrBlank() &&
                                             (hitUrl.startsWith("http://") || hitUrl.startsWith("https://"))
                                         ) {
                                             loadWithHeaders(mainWv, hitUrl)
-                                            return false
                                         }
-                                        val tempWv = WebView(mainWv.context).apply {
-                                            webViewClient = object : WebViewClient() {
-                                                override fun shouldOverrideUrlLoading(
-                                                    v: WebView?,
-                                                    req: WebResourceRequest?,
-                                                ): Boolean {
-                                                    val target = req?.url?.toString()
-                                                    if (!target.isNullOrBlank()) {
-                                                        if (!handleCustomSchemeOrIntent(mainWv, target)) {
-                                                            loadWithHeaders(mainWv, target)
-                                                        }
-                                                    }
-                                                    v?.post { runCatching { v.destroy() } }
-                                                    return true
-                                                }
-
-                                                override fun onPageStarted(
-                                                    v: WebView?,
-                                                    url: String?,
-                                                    favicon: android.graphics.Bitmap?,
-                                                ) {
-                                                    if (!url.isNullOrBlank()) {
-                                                        if (!handleCustomSchemeOrIntent(mainWv, url)) {
-                                                            loadWithHeaders(mainWv, url)
-                                                        }
-                                                    }
-                                                    v?.post { runCatching { v.destroy() } }
-                                                }
-                                            }
-                                        }
-                                        val transport = resultMsg?.obj as? WebView.WebViewTransport
-                                        if (transport != null) {
-                                            transport.webView = tempWv
-                                            resultMsg.sendToTarget()
-                                            return true
-                                        }
-                                        tempWv.destroy()
                                         return false
                                     }
 
@@ -643,6 +712,58 @@ fun WebSandboxScreen(
                             }
                         }
                     )
+                    }
+                    val activePopup = popupWebView
+                    if (activePopup != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Lock,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier
+                                                    .padding(end = 6.dp)
+                                                    .size(16.dp)
+                                            )
+                                            Text(
+                                                text = popupUrl.ifBlank { "Auth / Popup Window" },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        IconButton(onClick = { closePopupWebView() }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Close popup window")
+                                        }
+                                    }
+                                }
+                                key(activePopup) {
+                                    AndroidView(
+                                        modifier = Modifier.fillMaxSize(),
+                                        factory = { activePopup }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

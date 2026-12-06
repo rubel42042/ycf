@@ -101,6 +101,15 @@ object FingerprintShieldScript {
                     def(Navigator.prototype,'maxTouchPoints',$touchPoints);
                     def(Navigator.prototype,'webdriver',false);
                     def(Navigator.prototype,'doNotTrack','1');
+                    try{
+                      if(!window.chrome){
+                        Object.defineProperty(window,'chrome',{
+                          value:{app:{isInstalled:false},runtime:{}},
+                          writable:true,
+                          configurable:true
+                        });
+                      }
+                    }catch(e){}
                     try{Navigator.prototype.getGamepads=()=>[];}catch(e){}
                     try{
                       if(navigator.storage&&navigator.storage.estimate){
